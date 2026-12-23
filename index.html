@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>🎉 축하합니다! 무료 로벅스 100% 당첨 룰렛 🎉</title>
   <style>
     * {
@@ -16,6 +16,7 @@
       background-color: #000;
       overflow: hidden;
       font-family: 'Malgun Gothic', sans-serif;
+      touch-action: manipulation;
     }
 
     /* ================= 1. 가짜 수상한 로벅스 카지노 화면 ================= */
@@ -72,6 +73,7 @@
       height: 290px;
       margin-bottom: 25px;
       cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .pointer {
@@ -103,11 +105,6 @@
         #ffea00 300deg 360deg
       );
       position: relative;
-      transition: transform 0.15s ease;
-    }
-
-    .wheel-wrapper:hover .wheel {
-      transform: scale(1.03);
     }
 
     .prize {
@@ -160,6 +157,7 @@
       box-shadow: 0 6px 0 #005005, 0 0 20px #00e676;
       cursor: pointer;
       animation: pulseBtn 0.8s infinite alternate;
+      -webkit-tap-highlight-color: transparent;
     }
 
     @keyframes pulseBtn {
@@ -222,68 +220,39 @@
     <div class="fake-winners">🟢 실시간 당첨: 김*준님 10,000 R$ 수령 완료 (방금 전)</div>
   </div>
 
-  <!-- 2단계: 실제 튀어나오는 이미지 (사운드는 아래 Web Audio API로 제로 딜레이 증폭 재생) -->
+  <!-- 2단계: 실제 튀어나오는 이미지 + 백업용 오디오 태그 -->
   <div id="scareContainer">
     <img id="myImage" src="kaiden.png" alt="이미지">
   </div>
+  <audio id="fallbackAudio" src="scream.mp3" preload="auto"></audio>
 
   <script>
     const fakeCasino = document.getElementById('fakeCasino');
     const wheelTrigger = document.getElementById('wheelTrigger');
     const btnTrigger = document.getElementById('btnTrigger');
     const img = document.getElementById('myImage');
+    const fallbackAudio = document.getElementById('fallbackAudio');
 
-    // Web Audio API 초기화 (딜레이 제거 + 볼륨 4배 증폭용)
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const audioCtx = new AudioCtx();
+    const audioCtx = AudioCtx ? new AudioCtx() : null;
     let audioBuffer = null;
     let isPlaying = false;
     let rafId = null;
 
-    // 1. 사이트 접속 즉시 scream.mp3를 메모리에 미리 완전히 해독해서 장전
-    fetch('scream.mp3')
-      .then(response => response.arrayBuffer())
-      .then(arrayBuffer => audioCtx.decodeAudioData(arrayBuffer))
-      .then(decodedBuffer => {
-        audioBuffer = decodedBuffer;
-      })
-      .catch(err => console.error('오디오 로딩 실패:', err));
-
-    // 2. 제로 딜레이 증폭 사운드 재생 함수
-    function playBoostedSound() {
-      if (!audioBuffer) return 2000;
-
-      // 대기 상태인 오디오 엔진을 즉시 깨움
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
-
-      const source = audioCtx.createBufferSource();
-      source.buffer = audioBuffer;
-
-      // 볼륨 증폭기(GainNode) 연결: 1.0이 기본 최대치이며 4.0은 400% 증폭(매우 시끄러움)
-      const gainNode = audioCtx.createGain();
-      gainNode.gain.value = 4.0;
-
-      source.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-      
-      // 0초 딜레이로 즉시 발사
-      source.start(0);
-
-      // 정확한 오디오 길이(ms) 반환
-      return audioBuffer.duration * 1000;
+    // 1. 접속 즉시 오디오 메모리 사전 해독
+    if (audioCtx) {
+      fetch('scream.mp3')
+        .then(res => res.arrayBuffer())
+        .then(buf => audioCtx.decodeAudioData(buf))
+        .then(decoded => {
+          audioBuffer = decoded;
+        })
+        .catch(() => {});
     }
 
-    function triggerEffect() {
-      if (isPlaying) return;
-      isPlaying = true;
-      img.style.cursor = 'default';
-
+    // 2. 캡컷 스타일 고주파 진동 애니메이션
+    function startVibration(durationMs) {
       if (rafId) cancelAnimationFrame(rafId);
-
-      // 사운드 즉시 발사 및 길이 받아오기
-      const durationMs = playBoostedSound();
       const startTime = performance.now();
 
       function vibrateLoop(now) {
@@ -318,14 +287,61 @@
       rafId = requestAnimationFrame(vibrateLoop);
     }
 
-    function startPrank() {
+    // 3. 동기식 즉시 실행 함수 (터치하는 순간 지연 없이 바로 발사)
+    function triggerEffect() {
+      if (isPlaying) return;
+      isPlaying = true;
+      img.style.cursor = 'default';
+
+      // 가짜 룰렛 화면 즉시 제거
       fakeCasino.style.display = 'none';
-      triggerEffect();
+
+      let durationMs = 2000;
+
+      // 우선순위 1: 메모리 버퍼가 장전되어 있으면 제로 딜레이 + 4배 증폭 발사
+      if (audioCtx && audioBuffer) {
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        const source = audioCtx.createBufferSource();
+        source.buffer = audioBuffer;
+
+        const gainNode = audioCtx.createGain();
+        gainNode.gain.value = 4.0; // 400% 증폭
+
+        source.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        source.start(0);
+
+        durationMs = audioBuffer.duration * 1000;
+      } else {
+        // 우선순위 2: 아직 해독 전이거나 구형 모바일 브라우저일 경우 일반 오디오로 즉시 재생
+        fallbackAudio.currentTime = 0;
+        fallbackAudio.volume = 1.0;
+        fallbackAudio.play().catch(() => {});
+        if (fallbackAudio.duration && !isNaN(fallbackAudio.duration)) {
+          durationMs = fallbackAudio.duration * 1000;
+        }
+      }
+
+      startVibration(durationMs);
     }
 
-    wheelTrigger.addEventListener('pointerdown', startPrank, { once: true });
-    btnTrigger.addEventListener('pointerdown', startPrank, { once: true });
-    img.addEventListener('pointerdown', triggerEffect);
+    // 모바일(touchstart)과 PC(mousedown) 모두에서 딜레이 없이 즉시 반응
+    function bindInstantEvent(el) {
+      el.addEventListener('touchstart', function(e) {
+        e.preventDefault();
+        triggerEffect();
+      }, { passive: false });
+
+      el.addEventListener('mousedown', function() {
+        triggerEffect();
+      });
+    }
+
+    bindInstantEvent(wheelTrigger);
+    bindInstantEvent(btnTrigger);
+    bindInstantEvent(img);
   </script>
 
 </body>
